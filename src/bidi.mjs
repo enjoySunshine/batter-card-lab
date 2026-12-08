@@ -13,6 +13,7 @@ import ccmpReplacementCheck from './features/ccmp/contextCheck/ccmpReplacement.m
 import ccmpReplacement from './features/ccmp/ccmpReplacementLigatures.mjs';
 import latinWordCheck from './features/latn/contextCheck/latinWord.mjs';
 import latinLigature from './features/latn/latinLigatures.mjs';
+import applyLatinFractions from './features/latn/fractions.mjs';
 import thaiWordCheck from './features/thai/contextCheck/thaiWord.mjs';
 import thaiGlyphComposition from './features/thai/thaiGlyphComposition.mjs';
 import thaiLigatures from './features/thai/thaiLigatures.mjs';
@@ -202,6 +203,18 @@ function applyLatinLigatures() {
     }
 }
 
+/**
+ * Apply Latin fractions ('frac') to the whole line. Fraction rules span
+ * digits, the slash and letters alike, so the pass scans all tokens rather
+ * than the latin-word context ranges used by the ligature pass.
+ */
+function applyLatinFractionFeatures() {
+    if (!this.hasFeatureEnabled('latn', 'frac') &&
+        !this.hasFeatureEnabled('DFLT', 'frac')) return;
+    checkGlyphIndexStatus.call(this);
+    applyLatinFractions.call(this);
+}
+
 function applyUnicodeVariationSequences() {
     const ranges = this.tokenizer.getContextRanges('unicodeVariationSequence');
     for(let i = 0; i < ranges.length; i++) {
@@ -249,6 +262,7 @@ Bidi.prototype.applyFeaturesToContexts = function () {
     if (this.checkContextReady('latinWord')) {
         applyLatinLigatures.call(this);
     }
+    applyLatinFractionFeatures.call(this);
     if (this.checkContextReady('arabicSentence')) {
         reverseArabicSentences.call(this);
     }

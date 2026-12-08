@@ -210,21 +210,59 @@ Font.prototype.charToGlyph = function(c) {
 };
 
 /**
- * Update features
- * @param {any} options features options
+ * Normalize the `features` render option into the feature descriptor
+ * list (`{ script, tags }[]`) consumed by {@link Bidi#applyFeatures}.
+ *
+ * Accepted shapes:
+ *  - `undefined`/`null`: the built-in default features are used
+ *    (for Latin text this enables `liga` and `rlig`);
+ *  - an array of `{ script, tags }` descriptors (the internal/advanced
+ *    shape used by the bidi pipeline and existing callers);
+ *  - a map of feature tags to booleans, e.g. `{ frac: true, liga: false }`.
+ *    The map overlays the default Latin feature set: `true` adds a tag
+ *    and `false` removes it, so `{ frac: true }` keeps the default
+ *    ligatures enabled while `{ liga: false }` disables them.
+ *
+ * @param {any} features features options
+ * @return {Array<{script: string, tags: string[]}>}
  */
-Font.prototype.updateFeatures = function (options) {
-    // TODO: update all features options not only 'latn'.
-    return this.defaultRenderOptions.features.map(feature => {
-        if (feature.script === 'latn') {
-            return {
-                script: 'latn',
-                tags: feature.tags.filter(tag => options[tag])
-            };
-        } else {
-            return feature;
+Font.prototype.updateFeatures = function (features) {
+    const defaultDescriptors = () => this.defaultRenderOptions.features.map(feature => ({
+        script: feature.script,
+        tags: feature.tags.slice()
+    }));
+
+    if (features === undefined || features === null) {
+        return defaultDescriptors();
+    }
+
+    if (Array.isArray(features)) {
+        return features.map(feature => ({
+            script: feature.script,
+            tags: (feature.tags || []).slice()
+        }));
+    }
+
+    if (typeof features === 'object') {
+        const descriptors = defaultDescriptors();
+        let latin = descriptors.find(feature => feature.script === 'latn');
+        if (!latin) {
+            latin = { script: 'latn', tags: [] };
+            descriptors.push(latin);
         }
-    });
+        const tags = new Set(latin.tags);
+        for (const tag of Object.keys(features)) {
+            if (features[tag]) {
+                tags.add(tag);
+            } else {
+                tags.delete(tag);
+            }
+        }
+        latin.tags = Array.from(tags);
+        return descriptors;
+    }
+
+    return defaultDescriptors();
 };
 
 /**
@@ -243,10 +281,10 @@ Font.prototype.stringToGlyphIndexes = function(s, options) {
     const charToGlyphIndexMod = token => this.charToGlyphIndex(token.char);
     bidi.registerModifier('glyphIndex', null, charToGlyphIndexMod);
 
-    // roll-back to default features
-    let features = options ?
-        this.updateFeatures(options.features) :
-        this.defaultRenderOptions.features;
+    // Normalize the requested feature set (map, descriptor array or
+    // undefined for the built-in defaults) and register it with the bidi
+    // shaper.
+    const features = this.updateFeatures(options ? options.features : undefined);
 
     bidi.applyFeatures(this, features);
 
@@ -342,6 +380,9 @@ Font.prototype.getKerningValue = function(leftGlyph, rightGlyph) {
  *                                        See https://www.microsoft.com/typography/developers/opentype/languagetags.aspx
  * @property {boolean} [kerning=true] - whether to include kerning values
  * @property {object} [features] - OpenType Layout feature tags. Used to enable or disable the features of the given script/language system.
+ *                                 Accepts a map of tags to booleans, e.g. `{ liga: false, frac: true }`
+ *                                 (which overlays the default Latin features), or an array of
+ *                                 `{ script, tags }` descriptors.
  *                                 See https://www.microsoft.com/typography/otspec/featuretags.htm
  * @property {boolean} [hinting=false] - whether to apply font hinting to the outlines
  * @property {integer} [usePalette=0] For COLR/CPAL fonts, the zero-based index of the color palette to use. (Use `Font.palettes.get()` to get the available palettes)
